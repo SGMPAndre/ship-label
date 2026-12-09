@@ -3,18 +3,37 @@
 namespace Tests\Unit;
 
 use App\Enums\ShipmentStatus;
-use App\Shipping\QuoteConfirmationEligibility;
+use App\Shipping\Quote;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
-class QuoteConfirmationEligibilityTest extends TestCase
+class QuoteTest extends TestCase
 {
+    /** Accept nonnegative USD amounts that fit DECIMAL(10,2). */
+    #[TestWith(['8.50', 'USD', true])]
+    #[TestWith(['0.00', 'USD', true])]
+    #[TestWith(['99999999.99', 'USD', true])]
+    #[TestWith(['-0.01', 'USD', false])]
+    #[TestWith(['free', 'USD', false])]
+    #[TestWith(['8.501', 'USD', false])]
+    #[TestWith(['100000000.00', 'USD', false])]
+    #[TestWith(['8.50', 'CAD', false])]
+    public function test_quote_requires_a_nonnegative_usd_amount_within_supported_precision(
+        string $amount,
+        string $currency,
+        bool $expected,
+    ): void {
+        $quote = $this->pendingQuote(['amount' => $amount, 'currency' => $currency]);
+
+        $this->assertSame($expected, $quote->isUsable());
+    }
+
     /** The owner can confirm the current pending quote one second before it expires. */
     public function test_current_quote_is_eligible_just_before_the_deadline(): void
     {
-        $this->assertTrue(QuoteConfirmationEligibility::allows(
-            $this->pendingQuote(),
+        $this->assertTrue($this->pendingQuote()->allows(
             userId: 10,
             reviewedRateId: 'rate_example',
             reviewedRevision: 2,
@@ -31,8 +50,7 @@ class QuoteConfirmationEligibilityTest extends TestCase
         int $reviewedRevision = 2,
         string $now = '2026-12-09T12:14:59Z',
     ): void {
-        $this->assertFalse(QuoteConfirmationEligibility::allows(
-            array_replace($this->pendingQuote(), $changes),
+        $this->assertFalse($this->pendingQuote($changes)->allows(
             $userId,
             $reviewedRateId,
             $reviewedRevision,
@@ -52,28 +70,27 @@ class QuoteConfirmationEligibilityTest extends TestCase
         yield 'failed' => [['status' => ShipmentStatus::Failed]];
         yield 'outcome unknown' => [['status' => ShipmentStatus::Unknown]];
         yield 'pending row with a recorded purchase' => [[
-            'purchased_at' => new DateTimeImmutable('2026-12-09T12:10:00Z'),
+            'purchasedAt' => new DateTimeImmutable('2026-12-09T12:10:00Z'),
         ]];
-        yield 'missing saved shipment ID' => [['easypost_shipment_id' => '']];
-        yield 'missing saved rate ID' => [['easypost_rate_id' => ''], 10, ''];
+        yield 'missing saved shipment ID' => [['easyPostShipmentId' => '']];
+        yield 'missing saved rate ID' => [['easyPostRateId' => ''], 10, ''];
         yield 'other carrier' => [['carrier' => 'UPS']];
         yield 'other currency' => [['currency' => 'CAD']];
-        yield 'invalid stored amount' => [['rate_amount' => '-0.01']];
+        yield 'invalid stored amount' => [['amount' => '-0.01']];
     }
 
-    private function pendingQuote(): array
+    private function pendingQuote(array $changes = []): Quote
     {
-        return [
-            'user_id' => 10,
-            'easypost_shipment_id' => 'shp_example',
-            'easypost_rate_id' => 'rate_example',
+        return new Quote(...array_replace([
+            'userId' => 10,
+            'easyPostShipmentId' => 'shp_example',
+            'easyPostRateId' => 'rate_example',
             'carrier' => 'USPS',
-            'rate_amount' => '8.50',
+            'amount' => '8.50',
             'currency' => 'USD',
-            'quote_revision' => 2,
+            'revision' => 2,
             'status' => ShipmentStatus::Pending,
-            'expires_at' => new DateTimeImmutable('2026-12-09T12:15:00Z'),
-            'purchased_at' => null,
-        ];
+            'expiresAt' => new DateTimeImmutable('2026-12-09T12:15:00Z'),
+        ], $changes));
     }
 }

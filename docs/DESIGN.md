@@ -45,6 +45,8 @@ Build history from saved shipping labels joined to the authenticated owner's shi
 
 [SCHEMA.md](SCHEMA.md) defines Users, Shipments, and Shipping Labels. A user owns many shipments. Each shipment holds the reviewed quote and can have one stored label. Label authorization follows shipment ownership. Use restrictive foreign keys. The prototype exposes no account deletion flow.
 
+`App\Shipping\Quote` is a read-only PHP snapshot of the selected rate and the shipment state needed for confirmation. Its values come from the shipment record. The typed constructor accepts any values of the declared types, including expired deadlines and unsupported amounts. `isUsable()` checks whether the amount is nonnegative USD and fits `DECIMAL(10,2)`. `allows()` evaluates whether the user can confirm the exact quote at the supplied time. The purchase claim must still enforce those rules atomically against the current shipment row.
+
 ## Failure boundaries
 - Ordinary expiration is derived when accessing a pending shipment at or after its deadline. Reject confirmation and require a new shipment quote without calling buy or rerate.
 - Classify buy errors using documented EasyPost error codes in the context of the buy response. An HTTP status alone cannot establish whether purchase occurred. A definitive non-rate rejection fails the shipment without rerating.
