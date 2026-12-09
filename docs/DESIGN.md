@@ -3,13 +3,13 @@
 Status: approved design for the prototype. Implementation proceeds through the review gates in PLAN.md.
 
 ## Architecture
-A single Laravel application serves React through Inertia. Fortify provides session-based login, logout, and registration only. Docker Compose provisions MySQL using `mysql:8.4`. Laravel's HTTP Client calls the EasyPost REST API in test mode. Shipment creation, purchase, rate refresh, and label download run synchronously on the backend.
+A single Laravel application serves React through Inertia. Fortify provides session-based login, logout, and registration only. Docker Compose provisions MySQL using `mysql:26.10.0.1`. Laravel's HTTP Client calls the EasyPost REST API in test mode. Shipment creation, purchase, rate refresh, and label download run synchronously on the backend.
 
 ```mermaid
 flowchart LR
     U[React / Inertia] --> B[Laravel application]
     B --> E[EasyPost API - test mode]
-    B --> D[(MySQL 8.4 via Docker Compose)]
+    B --> D[(MySQL 26.10 via Docker Compose)]
     B --> F[Private local storage]
 ```
 

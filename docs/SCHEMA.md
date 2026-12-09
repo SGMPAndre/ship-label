@@ -1,7 +1,7 @@
 # ShipLabel — Database Schema
 
 Status: approved design for the prototype. Migrations require separate package authorization.
-Target: MySQL 8.4 via Docker Compose (`mysql:8.4`), Laravel/Eloquent. This document defines the persistence contract for SPEC.md, DESIGN.md, and PLAN.md.
+Target: MySQL 26.10 via Docker Compose (`mysql:26.10.0.1`), Laravel/Eloquent. This document defines the persistence contract for SPEC.md, DESIGN.md, and PLAN.md.
 
 ## Context and scope
 

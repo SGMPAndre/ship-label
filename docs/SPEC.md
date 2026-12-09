@@ -23,7 +23,7 @@ Test labels are explicitly acceptable. The brief encourages AI use, but the deve
 - A03: Automatically select the cheapest usable USPS rate in USD. Save the shipment and selected quote before purchase, then show the service, price, and confirmation deadline for explicit review. A pending quote expires after 15 minutes. An expired quote requires a new shipment quote. Refresh the existing shipment's rates only after a definitive purchase rejection for an invalid or unavailable rate. Every refreshed quote requires explicit confirmation.
 - A04: Persist the label file on Laravel's private local filesystem, with ownership and metadata in MySQL. Historical viewing must not need EasyPost.
 - A05: Use EasyPost test mode only. Use the documented default PNG format for browser preview and printing and validate the downloaded file.
-- A06: Use Laravel with React and Inertia, Fortify-backed sessions with login, logout, and registration, and MySQL 8.4 provisioned through Docker Compose. All EasyPost operations run synchronously on the backend through Laravel's HTTP Client.
+- A06: Use Laravel with React and Inertia, Fortify-backed sessions with login, logout, and registration, and MySQL provisioned through Docker Compose using `mysql:26.10.0.1`. All EasyPost operations run synchronously on the backend through Laravel's HTTP Client.
 - A07: Persist shipments internally for quote review, purchase confirmation, concurrency control, and traceability. Users review and confirm their own quote within the active flow. Users who leave the flow start a new shipment, while abandoned quotes expire lazily at their existing deadline. Persistent history contains only the user's successfully generated labels.
 
 ## Validation and UI defaults
