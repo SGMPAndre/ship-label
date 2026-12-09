@@ -91,7 +91,7 @@ Example path: `shipping-labels/42/label.png`. Store the actual file privately, n
 - For label history, join stored labels through shipments and filter by `shipments.user_id`. Verify index suitability against that query.
 - Use `User::shipments()` (hasMany), `Shipment::user()` (belongsTo), `Shipment::shippingLabel()` (hasOne), `ShippingLabel::shipment()` (belongsTo).
 - Use `ON DELETE RESTRICT` for both foreign keys. The prototype exposes no account deletion flow.
-- Scope quote review and confirmation, label history, and individual label viewing and downloading to the authenticated owner. Use the submitted rate ID and revision only to check that the confirmation matches the saved quote. Use persisted provider identifiers and quote values for purchase. Use Policies and authenticated routes.
+- Apply `EnsureShipmentOwner` to authenticated quote review and confirmation routes with a bound `shipment` parameter. Scope label history, viewing, and downloading to the authenticated owner through the shipment. Use the submitted rate ID and revision only to check that confirmation matches the saved quote. Use persisted provider identifiers and quote values for purchase.
 
 ## Shipment lifecycle
 
