@@ -23,9 +23,13 @@ final readonly class Quote
 
     public function isUsable(): bool
     {
+        return $this->currency === 'USD' && self::supportsAmount($this->amount);
+    }
+
+    public static function supportsAmount(string $amount): bool
+    {
         // DECIMAL(10,2) allows up to eight whole digits and two fractional digits.
-        return $this->currency === 'USD'
-            && preg_match('/\A[0-9]{1,8}(?:\.[0-9]{1,2})?\z/', $this->amount) === 1;
+        return preg_match('/\A[0-9]{1,8}(?:\.[0-9]{1,2})?\z/', $amount) === 1;
     }
 
     /**

@@ -14,6 +14,10 @@ return [
     |
     */
 
+    'easypost' => [
+        'test_key' => env('EASYPOST_API_KEY'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],
