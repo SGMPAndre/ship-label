@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
 use Mockery;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -35,12 +36,90 @@ class ShippingLabelTest extends TestCase
     {
         parent::setUp();
 
+        Config::set('inertia.pages.paths', [resource_path('js/Pages')]);
         $this->beforeApplicationDestroyed(fn () => $this->truncateTablesForAllConnections());
         $this->travelTo(Carbon::parse('2026-12-09T12:00:00Z'));
         Config::set('services.easypost.test_key', 'fake-easypost-test-key');
         Http::preventStrayRequests();
         Storage::fake('local');
         Storage::fake('public');
+    }
+
+    public function test_inertia_purchase_opens_the_label_details_and_history(): void
+    {
+        $this->withoutVite();
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $this->storeLabelFixture($other);
+        $shipment = Shipment::factory()->for($owner)->create();
+        $this->fakePurchase($shipment);
+
+        $this->get('/labels')->assertRedirect('/login');
+        $this->actingAs($owner)->get('/labels')->assertInertia(fn (Assert $page) => $page
+            ->component('Labels/Index')->has('labels', 0));
+
+        $purchase = $this->post("/shipments/{$shipment->id}/confirm", $this->reviewedQuote($shipment), [
+            'X-Inertia' => 'true',
+        ]);
+        $label = $shipment->shippingLabel()->sole();
+        $details = "/labels/{$label->id}/details";
+
+        $purchase->assertRedirect($details);
+        $this->get($details)->assertInertia(fn (Assert $page) => $page
+            ->component('Labels/Details')
+            ->where('label.tracking_code', self::TRACKING_CODE)
+            ->where('label.file_url', "/labels/{$label->id}")
+            ->where('label.download_url', "/labels/{$label->id}/download")
+            ->missing('label.file_path')
+            ->missing('label.label_url'));
+        $this->get('/labels')->assertInertia(fn (Assert $page) => $page
+            ->component('Labels/Index')->has('labels', 1)->where('labels.0.details_url', $details));
+        $this->actingAs($other)->get($details)->assertForbidden();
+        Http::assertSentCount(3);
+    }
+
+    #[TestWith(['expired', 'expired', 'cannot be confirmed'])]
+    #[TestWith(['rejected', 'failed', 'rejected the saved rate'])]
+    #[TestWith(['unknown', 'unknown', 'outcome is unknown'])]
+    #[TestWith(['label_unavailable', 'purchased', 'label is unavailable'])]
+    public function test_inertia_confirmation_returns_to_review_with_a_safe_failure(
+        string $scenario,
+        string $status,
+        string $message,
+    ): void {
+        $this->withoutVite();
+        $owner = User::factory()->create();
+        $shipment = Shipment::factory()->for($owner)->create();
+        $purchase = $this->purchaseResponse($shipment);
+        if ($scenario === 'expired') {
+            $shipment->update(['expires_at' => now()]);
+        } elseif ($scenario === 'label_unavailable') {
+            unset($purchase['postage_label']);
+        }
+
+        if (in_array($scenario, ['rejected', 'unknown'], true)) {
+            $url = self::SHIPMENTS_URL.'/'.$shipment->easypost_shipment_id;
+            Http::fake([
+                $url => Http::response(['id' => $shipment->easypost_shipment_id, 'mode' => 'test']),
+                $url.'/buy' => $scenario === 'rejected'
+                    ? Http::response(['code' => 'SHIPMENT.MISSING_RATE'], 422)
+                    : Http::response([], 500),
+            ]);
+        } else {
+            $this->fakePurchase($shipment, $purchase);
+        }
+
+        $review = "/shipments/{$shipment->id}/review";
+        $result = $this->actingAs($owner)->post("/shipments/{$shipment->id}/confirm", $this->reviewedQuote($shipment), [
+            'X-Inertia' => 'true',
+        ]);
+        $result->assertRedirect($review)->assertSessionHasErrors('confirmation');
+        $this->withCookie(config('session.cookie'), session()->getId())
+            ->get($review)->assertInertia(fn (Assert $page) => $page
+                ->component('Shipments/Review')->where('status', $status)
+                ->where('errors.confirmation', fn (string $error) => str_contains($error, $message)));
+        $this->assertDatabaseEmpty('shipping_labels');
+        Http::assertSentCount($scenario === 'expired' ? 0 : 2);
     }
 
     /** Download a confirmed label on the backend before saving its private file and MySQL row. */

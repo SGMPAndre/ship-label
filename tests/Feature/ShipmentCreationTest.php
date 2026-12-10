@@ -14,6 +14,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
@@ -39,9 +40,52 @@ class ShipmentCreationTest extends TestCase
     {
         parent::setUp();
 
+        Config::set('inertia.pages.paths', [resource_path('js/Pages')]);
         Http::preventStrayRequests();
         Config::set('services.easypost.test_key', self::TEST_KEY);
         $this->createShipmentQuote = new CreateShipmentQuote(new EasyPostClient);
+    }
+
+    public function test_inertia_create_validates_input_and_redirects_to_the_owners_review(): void
+    {
+        $this->withoutVite();
+        $owner = User::factory()->create();
+        $headers = ['X-Inertia' => 'true'];
+        $this->get('/dashboard')->assertRedirect('/login');
+        $this->post('/shipments', $this->shipmentInput())->assertRedirect('/login');
+
+        $this->actingAs($owner)->get('/dashboard')->assertInertia(fn (Assert $page) => $page
+            ->component('Shipments/Create'));
+
+        $this->from('/dashboard')->post('/shipments', ['from_address' => ['zip' => 'bad']], $headers)
+            ->assertRedirect('/dashboard')->assertSessionHasErrors('from_address.zip');
+        Http::assertNothingSent();
+
+        $this->fakeCreation(fn () => Http::response($this->shipmentResponse(), 201));
+        $response = $this->post('/shipments', $this->shipmentInput(), $headers);
+        $shipment = $owner->shipments()->sole();
+        $review = "/shipments/{$shipment->id}/review";
+        $response->assertRedirect($review);
+        $this->get($review)->assertInertia(fn (Assert $page) => $page
+            ->component('Shipments/Review')
+            ->where('status', 'pending')
+            ->where('rate_id', self::RATE_ID)
+            ->where('shipment.quote_revision', 1)
+            ->where('shipment.rate_amount', '9.99')
+            ->where('shipment.from_address.zip', '02108')
+            ->missing('shipment.easypost_shipment_id'));
+        $this->actingAs(User::factory()->create())->get($review)->assertForbidden();
+        Http::assertSentCount(1);
+    }
+
+    public function test_inertia_create_surfaces_unavailable_quotes_on_the_form(): void
+    {
+        $this->fakeCreation(fn () => Http::response($this->shipmentResponse(['rates' => []]), 201));
+
+        $this->actingAs(User::factory()->create())
+            ->post('/shipments', $this->shipmentInput(), ['X-Inertia' => 'true'])
+            ->assertRedirect('/dashboard')->assertSessionHasErrors(['shipment' => self::NO_USABLE_RATE]);
+        $this->assertDatabaseEmpty('shipments');
     }
 
     /** Send one authenticated JSON request and preserve leading zeros in ZIP codes. */

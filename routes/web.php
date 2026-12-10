@@ -4,7 +4,6 @@ use App\Http\Controllers\ShipmentController;
 use App\Http\Controllers\ShippingLabelController;
 use App\Http\Middleware\EnsureShipmentOwner;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 use Laravel\Fortify\Http\Controllers\RegisteredUserController;
 
@@ -20,13 +19,18 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
-    Route::get('/dashboard', fn () => Inertia::render('Dashboard'))->name('dashboard');
+    Route::get('/dashboard', [ShipmentController::class, 'create'])->name('dashboard');
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::post('/shipments', [ShipmentController::class, 'store'])->name('shipments.store');
+    Route::get('/shipments/{shipment}/review', [ShipmentController::class, 'review'])
+        ->middleware(EnsureShipmentOwner::class)
+        ->name('shipments.review');
     Route::post('/shipments/{shipment}/confirm', [ShipmentController::class, 'confirm'])
         ->middleware(EnsureShipmentOwner::class)
         ->name('shipments.confirm');
 
     Route::get('/labels', [ShippingLabelController::class, 'index'])->name('labels.index');
     Route::get('/labels/{label}', [ShippingLabelController::class, 'show'])->name('labels.show');
+    Route::get('/labels/{label}/details', [ShippingLabelController::class, 'details'])->name('labels.details');
     Route::get('/labels/{label}/download', [ShippingLabelController::class, 'download'])->name('labels.download');
 });

@@ -4,6 +4,7 @@ namespace App\Shipping;
 
 use App\Exceptions\LabelUnavailableException;
 use App\Models\Shipment;
+use App\Models\ShippingLabel;
 use finfo;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\ConnectionException;
@@ -17,7 +18,7 @@ final class StoreShippingLabel
 {
     private const DOWNLOAD_TIMEOUT_SECONDS = 15;
 
-    public function store(Shipment $shipment, PurchasedLabelMetadata $metadata): void
+    public function store(Shipment $shipment, PurchasedLabelMetadata $metadata): ShippingLabel
     {
         $labelId = $metadata->labelId;
         if ($labelId === null || strlen($labelId) > 255 || preg_match('/\Apl_[a-zA-Z0-9]+\z/', $labelId) !== 1) {
@@ -61,6 +62,8 @@ final class StoreShippingLabel
 
             throw new LabelUnavailableException;
         }
+
+        return $label;
     }
 
     private function downloadPng(?string $url): string
