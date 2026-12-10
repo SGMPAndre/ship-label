@@ -13,7 +13,8 @@ final class ConfirmShipment
 {
     public function __construct(private readonly EasyPostClient $easyPost) {}
 
-    public function confirm(User $owner, int $shipmentId, string $reviewedRateId, int $quoteRevision): Shipment
+    /** @return array{shipment: Shipment, label: PurchasedLabelMetadata} */
+    public function confirm(User $owner, int $shipmentId, string $reviewedRateId, int $quoteRevision): array
     {
         $this->easyPost->requireTestKey();
 
@@ -24,7 +25,7 @@ final class ConfirmShipment
         $shipment = $this->claim($owner->id, $shipmentId, $reviewedRateId, $quoteRevision);
 
         try {
-            $this->easyPost->buyShipment($shipment->easypost_shipment_id, $shipment->easypost_rate_id);
+            $label = $this->easyPost->buyShipment($shipment->easypost_shipment_id, $shipment->easypost_rate_id);
         } catch (ShipmentVerificationException $exception) {
             // Verification stopped the operation before any buy was sent.
             $this->finishClaim($shipment, ShipmentStatus::Pending);
@@ -35,7 +36,10 @@ final class ConfirmShipment
             throw $exception;
         }
 
-        return $this->finishClaim($shipment, ShipmentStatus::Purchased);
+        return [
+            'shipment' => $this->finishClaim($shipment, ShipmentStatus::Purchased),
+            'label' => $label,
+        ];
     }
 
     private function claim(int $ownerId, int $shipmentId, string $reviewedRateId, int $quoteRevision): Shipment

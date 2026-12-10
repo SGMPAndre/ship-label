@@ -16,6 +16,11 @@ return [
 
     'easypost' => [
         'test_key' => env('EASYPOST_API_KEY'),
+        'label_download_hosts' => [
+            'easypost-files.s3.us-west-2.amazonaws.com',
+            'easypost-files.s3-us-west-2.amazonaws.com',
+        ],
+        'label_max_bytes' => 5 * 1024 * 1024,
     ],
 
     'postmark' => [

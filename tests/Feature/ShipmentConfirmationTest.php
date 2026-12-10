@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -26,6 +27,8 @@ class ShipmentConfirmationTest extends TestCase
     use DatabaseTruncation;
 
     private const SHIPMENTS_URL = 'https://api.easypost.com/v2/shipments';
+
+    private const LABEL_URL = 'https://easypost-files.s3.us-west-2.amazonaws.com/files/postage_label/example/label.png';
 
     private const TEST_KEY = 'fake-easypost-test-key';
 
@@ -340,14 +343,16 @@ class ShipmentConfirmationTest extends TestCase
     {
         $owner = User::factory()->create();
         $shipment = $this->pendingShipment($owner);
-        $this->fakePurchase($shipment);
+        Storage::fake('local');
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC');
+        $this->fakePurchase($shipment, labelPng: $png);
 
         $this->actingAs($owner)->postJson("/shipments/{$shipment->id}/confirm", [
             'rate_id' => $shipment->easypost_rate_id,
             'quote_revision' => $shipment->quote_revision,
         ])->assertNoContent();
 
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
         $this->assertSame(ShipmentStatus::Purchased, $shipment->fresh()->status);
     }
 
@@ -449,9 +454,10 @@ class ShipmentConfirmationTest extends TestCase
         Shipment $shipment,
         ?Closure $beforeVerificationResponse = null,
         ?Closure $beforeBuyResponse = null,
+        ?string $labelPng = null,
     ): void {
         $shipmentUrl = self::SHIPMENTS_URL.'/'.$shipment->easypost_shipment_id;
-        Http::fake(function (Request $request) use ($shipment, $shipmentUrl, $beforeVerificationResponse, $beforeBuyResponse) {
+        Http::fake(function (Request $request) use ($shipment, $shipmentUrl, $beforeVerificationResponse, $beforeBuyResponse, $labelPng) {
             if ($request->method() === 'GET' && $request->url() === $shipmentUrl) {
                 $beforeVerificationResponse?->__invoke();
 
@@ -474,8 +480,12 @@ class ShipmentConfirmationTest extends TestCase
                         'currency' => $shipment->currency,
                     ],
                     'tracking_code' => 'EZ1000000001',
-                    'postage_label' => ['label_url' => 'https://example.test/label.png'],
+                    'postage_label' => ['id' => 'pl_example', 'label_url' => self::LABEL_URL],
                 ]);
+            }
+
+            if ($labelPng !== null && $request->method() === 'GET' && $request->url() === self::LABEL_URL) {
+                return Http::response($labelPng, 200, ['Content-Type' => 'image/png']);
             }
 
             return null;

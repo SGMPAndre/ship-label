@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ShipmentController;
+use App\Http\Controllers\ShippingLabelController;
 use App\Http\Middleware\EnsureShipmentOwner;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -24,4 +25,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/shipments/{shipment}/confirm', [ShipmentController::class, 'confirm'])
         ->middleware(EnsureShipmentOwner::class)
         ->name('shipments.confirm');
+
+    Route::get('/labels', [ShippingLabelController::class, 'index'])->name('labels.index');
+    Route::get('/labels/{label}', [ShippingLabelController::class, 'show'])->name('labels.show');
+    Route::get('/labels/{label}/download', [ShippingLabelController::class, 'download'])->name('labels.download');
 });

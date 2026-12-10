@@ -67,7 +67,7 @@ final class EasyPostClient
         $this->testKeyForPurchase();
     }
 
-    public function buyShipment(string $shipmentId, string $rateId): void
+    public function buyShipment(string $shipmentId, string $rateId): PurchasedLabelMetadata
     {
         $key = $this->testKeyForPurchase();
         $url = self::SHIPMENTS_URL.'/'.$shipmentId;
@@ -86,6 +86,17 @@ final class EasyPostClient
             || ($shipment['selected_rate']['id'] ?? null) !== $rateId) {
             throw new ShipmentConfirmationException(self::PURCHASE_UNCONFIRMED);
         }
+
+        // A confirmed purchase can lack the metadata needed to save its label.
+        $labelId = $shipment['postage_label']['id'] ?? null;
+        $labelUrl = $shipment['postage_label']['label_url'] ?? null;
+        $trackingCode = $shipment['tracking_code'] ?? null;
+
+        return new PurchasedLabelMetadata(
+            labelId: is_string($labelId) ? $labelId : null,
+            labelUrl: is_string($labelUrl) ? $labelUrl : null,
+            trackingCode: is_string($trackingCode) ? $trackingCode : null,
+        );
     }
 
     private function verifyTestShipment(string $url, string $shipmentId, string $key): void
