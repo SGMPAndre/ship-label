@@ -2,7 +2,7 @@
 
 ShipLabel is a full-stack prototype for generating, storing, viewing, and printing USPS shipping labels through EasyPost. Users review a shipping quotation before confirming a purchase and can access their own generated labels through a persistent history. The prototype is intended for EasyPost test mode only.
 
-**Stack:** Laravel, PHP, React, TypeScript, Inertia.js, MySQL 8.4, and Docker Compose.
+**Stack:** Laravel, PHP, React, TypeScript, Inertia.js, MySQL, and Docker Compose.
 
 ## Quick Start
 
