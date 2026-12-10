@@ -88,6 +88,21 @@ class ShipmentCreationTest extends TestCase
         $this->assertDatabaseEmpty('shipments');
     }
 
+    public function test_inertia_create_reports_a_quote_save_failure_without_disclosing_the_insert(): void
+    {
+        $existing = Shipment::factory()->create(['easypost_shipment_id' => self::SHIPMENT_ID]);
+        $this->fakeCreation(fn () => Http::response($this->shipmentResponse(), 201));
+
+        $this->actingAs(User::factory()->create())
+            ->post('/shipments', $this->shipmentInput(), ['X-Inertia' => 'true'])
+            ->assertRedirect('/dashboard')
+            ->assertSessionHasErrors(['shipment' => 'Unable to save the shipment quote. Please try again.']);
+
+        $this->assertDatabaseCount('shipments', 1);
+        $this->assertTrue(Shipment::query()->sole()->is($existing));
+        Http::assertSentCount(1);
+    }
+
     /** Send one authenticated JSON request and preserve leading zeros in ZIP codes. */
     public function test_creates_an_easypost_shipment_with_test_key_and_validated_input(): void
     {
@@ -222,6 +237,17 @@ class ShipmentCreationTest extends TestCase
         $this->assertSavedRate($quote, $eligibleRate);
     }
 
+    public function test_skips_a_cheaper_rate_with_an_id_that_cannot_be_saved(): void
+    {
+        $owner = User::factory()->create();
+        $eligibleRate = $this->rate();
+        $this->fakeCreationWithCheaperRate($eligibleRate, ['id' => 'rate_'.str_repeat('a', 251)]);
+
+        $quote = $this->createShipmentQuote->create($owner, $this->shipmentInput());
+
+        $this->assertSavedRate($quote, $eligibleRate);
+    }
+
     /** Return a quote-unavailable error and save no shipment when every rate is unusable. */
     #[TestWith(['absent'])]
     #[TestWith(['empty'])]
@@ -316,13 +342,16 @@ class ShipmentCreationTest extends TestCase
     #[TestWith([422])]
     #[TestWith([503])]
     #[TestWith([201])]
-    public function test_handles_easypost_shipment_creation_failures_without_persisting(int $status): void
+    #[TestWith([201, true])]
+    public function test_handles_easypost_shipment_creation_failures_without_persisting(int $status, bool $oversizedId = false): void
     {
         $owner = User::factory()->create();
         $body = match ($status) {
             422 => ['code' => 'ADDRESS.VERIFY.FAILURE', 'message' => 'Upstream address error', 'errors' => []],
             503 => ['code' => 'SERVICE_UNAVAILABLE', 'message' => 'Upstream service error', 'errors' => []],
-            201 => array_diff_key($this->shipmentResponse(), ['id' => true]),
+            201 => $oversizedId
+                ? $this->shipmentResponse(['id' => 'shp_'.str_repeat('a', 252)])
+                : array_diff_key($this->shipmentResponse(), ['id' => true]),
         };
         $this->fakeCreation(fn () => Http::response($body, $status));
 

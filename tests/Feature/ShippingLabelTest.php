@@ -116,8 +116,8 @@ class ShippingLabelTest extends TestCase
         $result->assertRedirect($review)->assertSessionHasErrors('confirmation');
         $this->withCookie(config('session.cookie'), session()->getId())
             ->get($review)->assertInertia(fn (Assert $page) => $page
-                ->component('Shipments/Review')->where('status', $status)
-                ->where('errors.confirmation', fn (string $error) => str_contains($error, $message)));
+            ->component('Shipments/Review')->where('status', $status)
+            ->where('errors.confirmation', fn (string $error) => str_contains($error, $message)));
         $this->assertDatabaseEmpty('shipping_labels');
         Http::assertSentCount($scenario === 'expired' ? 0 : 2);
     }
@@ -205,11 +205,37 @@ class ShippingLabelTest extends TestCase
         $this->assertOneBuy();
     }
 
+    #[TestWith(['http://easypost-files.s3.us-west-2.amazonaws.com/fixture.png'])]
+    #[TestWith(['https://easypost-files.s3.us-west-2.amazonaws.com.example.test/fixture.png'])]
+    #[TestWith(['https://user@easypost-files.s3.us-west-2.amazonaws.com/fixture.png'])]
+    #[TestWith(['https://easypost-files.s3.us-west-2.amazonaws.com:8443/fixture.png'])]
+    public function test_disallowed_provider_label_urls_are_never_fetched(string $url): void
+    {
+        $owner = User::factory()->create();
+        $shipment = Shipment::factory()->for($owner)->create();
+        $purchase = $this->purchaseResponse($shipment);
+        $purchase['postage_label']['label_url'] = $url;
+        $this->fakePurchase($shipment, $purchase);
+
+        $response = $this->actingAs($owner)->postJson(
+            "/shipments/{$shipment->id}/confirm", $this->reviewedQuote($shipment),
+        );
+
+        $this->assertLabelUnavailable($response, $shipment);
+        $response->assertDontSee($url, false);
+        $this->assertNoSavedLabel();
+        Http::assertSentCount(2);
+        $this->assertOneBuy();
+    }
+
     /** Reject bad downloads even when the provider claims the body is a PNG or omits its length. */
     #[TestWith(['http_error'])]
+    #[TestWith(['redirect'])]
     #[TestWith(['connection_failure'])]
     #[TestWith(['empty'])]
     #[TestWith(['non_png'])]
+    #[TestWith(['truncated_png'])]
+    #[TestWith(['partial_response'])]
     #[TestWith(['oversized'])]
     public function test_rejects_invalid_or_oversized_label_downloads(string $scenario): void
     {
@@ -223,9 +249,12 @@ class ShippingLabelTest extends TestCase
 
             return match ($scenario) {
                 'http_error' => Http::response('Label download failed', 503),
+                'redirect' => Http::response('', 302, ['Location' => 'https://example.test/fixture.png']),
                 'connection_failure' => Http::failedConnection('Simulated label connection failure')($request),
                 'empty' => Http::response('', 200, $pngHeaders),
                 'non_png' => Http::response('<html>Not a label</html>', 200, $pngHeaders),
+                'truncated_png' => Http::response(substr($this->png(), 0, -12), 200, $pngHeaders),
+                'partial_response' => Http::response($this->png(), 206, $pngHeaders),
                 'oversized' => Http::response($this->oversizedPng(), 200, $pngHeaders),
             };
         });

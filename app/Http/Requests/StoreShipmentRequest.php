@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-//Validator for data submitted by the shipment form
 class StoreShipmentRequest extends FormRequest
 {
     public function rules(): array

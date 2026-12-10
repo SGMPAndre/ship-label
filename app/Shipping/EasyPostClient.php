@@ -46,7 +46,7 @@ final class EasyPostClient
 
         $shipment = $response->json();
         $id = $shipment['id'] ?? null;
-        if (! is_string($id) || preg_match('/\Ashp_[a-zA-Z0-9]+\z/', $id) !== 1) {
+        if (! is_string($id) || strlen($id) > 255 || preg_match('/\Ashp_[a-zA-Z0-9]+\z/', $id) !== 1) {
             throw new ShipmentCreationException(self::CREATION_FAILED);
         }
 

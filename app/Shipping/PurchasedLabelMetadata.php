@@ -2,7 +2,6 @@
 
 namespace App\Shipping;
 
-//This class was created to make the metadata more strucutred
 final readonly class PurchasedLabelMetadata
 {
     public function __construct(

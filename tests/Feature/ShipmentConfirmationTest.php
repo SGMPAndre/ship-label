@@ -499,6 +499,21 @@ class ShipmentConfirmationTest extends TestCase
         $this->assertShipmentUnchanged($otherShipment);
     }
 
+    public function test_json_boolean_revision_is_rejected_before_any_provider_request(): void
+    {
+        $owner = User::factory()->create();
+        $shipment = $this->pendingShipment($owner);
+        $this->forbidHttp();
+
+        $this->actingAs($owner)->postJson("/shipments/{$shipment->id}/confirm", [
+            'rate_id' => $shipment->easypost_rate_id,
+            'quote_revision' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors('quote_revision');
+
+        Http::assertNothingSent();
+        $this->assertShipmentUnchanged($shipment);
+    }
+
     private function pendingShipment(User $owner, array $attributes = []): Shipment
     {
         return Shipment::factory()->for($owner)->create($attributes)->refresh();

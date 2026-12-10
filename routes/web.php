@@ -3,7 +3,10 @@
 use App\Http\Controllers\ShipmentController;
 use App\Http\Controllers\ShippingLabelController;
 use App\Http\Middleware\EnsureShipmentOwner;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Inertia\EncryptHistoryMiddleware;
+use Inertia\Inertia;
 use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 use Laravel\Fortify\Http\Controllers\RegisteredUserController;
 
@@ -18,9 +21,14 @@ Route::middleware('guest')->group(function () {
     Route::post('/register', [RegisteredUserController::class, 'store'])->name('register.store');
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', EncryptHistoryMiddleware::class])->group(function () {
     Route::get('/dashboard', [ShipmentController::class, 'create'])->name('dashboard');
-    Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::post('/logout', function (Request $request, AuthenticatedSessionController $sessions) {
+        $response = $sessions->destroy($request);
+        Inertia::clearHistory();
+
+        return $response;
+    })->name('logout');
     Route::post('/shipments', [ShipmentController::class, 'store'])->name('shipments.store');
     Route::get('/shipments/{shipment}/review', [ShipmentController::class, 'review'])
         ->middleware(EnsureShipmentOwner::class)

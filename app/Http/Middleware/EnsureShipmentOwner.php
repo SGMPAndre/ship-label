@@ -7,7 +7,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-//Middleware to check authentication of shipment view
 class EnsureShipmentOwner
 {
     public function handle(Request $request, Closure $next): Response

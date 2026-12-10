@@ -13,10 +13,11 @@ use Illuminate\Support\Facades\Storage;
 use League\Flysystem\FilesystemException;
 use RuntimeException;
 
-//Service for storing the label into the storage
 final class StoreShippingLabel
 {
     private const DOWNLOAD_TIMEOUT_SECONDS = 15;
+
+    private const PNG_END_CHUNK = "\x00\x00\x00\x00IEND\xAE\x42\x60\x82";
 
     public function store(Shipment $shipment, PurchasedLabelMetadata $metadata): ShippingLabel
     {
@@ -27,7 +28,6 @@ final class StoreShippingLabel
 
         $contents = $this->downloadPng($metadata->labelUrl);
         $path = "shipping-labels/{$shipment->id}/label.png";
-        //I used the local disk to simplify the system
         $disk = Storage::disk('local');
         $writeAttempted = false;
 
@@ -81,7 +81,7 @@ final class StoreShippingLabel
         }
 
         $maxBytes = config('services.easypost.label_max_bytes');
-        $deadline = hrtime(true) + self::DOWNLOAD_TIMEOUT_SECONDS * 1_000_000_000; //15 minutes
+        $deadline = hrtime(true) + self::DOWNLOAD_TIMEOUT_SECONDS * 1_000_000_000;
         try {
             // The label host receives no EasyPost API credentials.
             $response = Http::withoutRedirecting()
@@ -95,7 +95,7 @@ final class StoreShippingLabel
 
         $body = $response->toPsrResponse()->getBody();
         try {
-            if (! $response->successful() || (int) $response->header('Content-Length') > $maxBytes) {
+            if ($response->status() !== 200 || (int) $response->header('Content-Length') > $maxBytes) {
                 throw new LabelUnavailableException;
             }
 
@@ -119,7 +119,7 @@ final class StoreShippingLabel
             $body->close();
         }
 
-        if ($contents === '' || strlen($contents) > $maxBytes
+        if (strlen($contents) > $maxBytes || ! str_ends_with($contents, self::PNG_END_CHUNK)
             || (new finfo(FILEINFO_MIME_TYPE))->buffer($contents) !== 'image/png') {
             throw new LabelUnavailableException;
         }

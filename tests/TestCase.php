@@ -13,7 +13,7 @@ abstract class TestCase extends BaseTestCase
         $config = $app['config'];
         $connection = $config->get('database.connections.mysql');
 
-        #Failsafe to prevent wiping out the application database
+        // Failsafe to prevent wiping out the application database
         if (
             $config->get('database.default') !== 'mysql'
             || $connection['host'] !== '127.0.0.1'

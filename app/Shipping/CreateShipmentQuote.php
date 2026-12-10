@@ -5,6 +5,7 @@ namespace App\Shipping;
 use App\Exceptions\ShipmentCreationException;
 use App\Models\Shipment;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 
 final class CreateShipmentQuote
 {
@@ -24,21 +25,25 @@ final class CreateShipmentQuote
 
         $rate = $this->cheapestUsableRate($shipment['rates'], $shipment['id']);
 
-        return $owner->shipments()->create([
-            'easypost_shipment_id' => $shipment['id'],
-            'from_address' => $fromAddress->fields,
-            'to_address' => $toAddress->fields,
-            ...$parcel->toArray(),
-            'easypost_rate_id' => $rate['id'],
-            'carrier' => $rate['carrier'],
-            'service' => $rate['service'],
-            'rate_amount' => $rate['rate'],
-            'currency' => $rate['currency'],
-            'expires_at' => now()->addMinutes(15),
-        ]);
+        try {
+            return $owner->shipments()->create([
+                'easypost_shipment_id' => $shipment['id'],
+                'from_address' => $fromAddress->fields,
+                'to_address' => $toAddress->fields,
+                ...$parcel->toArray(),
+                'easypost_rate_id' => $rate['id'],
+                'carrier' => $rate['carrier'],
+                'service' => $rate['service'],
+                'rate_amount' => $rate['rate'],
+                'currency' => $rate['currency'],
+                'expires_at' => now()->addMinutes(15),
+            ]);
+        } catch (QueryException) {
+            // The failed insert contains private addresses in its bindings.
+            throw new ShipmentCreationException('Unable to save the shipment quote. Please try again.');
+        }
     }
 
-    //Select always the cheapest rate
     private function cheapestUsableRate(array $rates, string $shipmentId): array
     {
         $cheapestRate = null;
@@ -71,7 +76,7 @@ final class CreateShipmentQuote
             && ($rate['mode'] ?? null) === 'test'
             && ($rate['carrier'] ?? null) === 'USPS'
             && ($rate['currency'] ?? null) === 'USD'
-            && is_string($id) && preg_match('/\Arate_[a-zA-Z0-9]+\z/', $id) === 1
+            && is_string($id) && strlen($id) <= 255 && preg_match('/\Arate_[a-zA-Z0-9]+\z/', $id) === 1
             && is_string($service) && trim($service) !== '' && mb_strlen($service) <= 100
             && is_string($amount) && Quote::supportsAmount($amount);
     }

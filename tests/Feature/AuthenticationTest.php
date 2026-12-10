@@ -50,12 +50,18 @@ class AuthenticationTest extends TestCase
 
     public function test_a_user_can_log_out_and_lose_access_to_the_dashboard(): void
     {
-        $this->actingAs(User::factory()->create())
-            ->post('/logout')
-            ->assertRedirect();
+        $this->withoutVite();
+        $this->actingAs(User::factory()->create());
+
+        $dashboard = $this->get('/dashboard')->assertOk()->inertiaPage();
+        $this->assertTrue($dashboard['encryptHistory'] ?? false);
+        $this->post('/logout', [], ['X-Inertia' => 'true'])->assertRedirect('/login');
 
         $this->assertGuest();
         $this->get('/dashboard')->assertRedirect('/login');
+        $login = $this->withCookie(config('session.cookie'), session()->getId())
+            ->get('/login')->assertOk()->inertiaPage();
+        $this->assertTrue($login['clearHistory'] ?? false);
     }
 
     public function test_a_new_user_can_register_and_become_authenticated(): void
