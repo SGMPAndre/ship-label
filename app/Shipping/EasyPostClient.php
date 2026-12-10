@@ -15,7 +15,7 @@ final class EasyPostClient
 
     private const CREATION_FAILED = 'Unable to create a shipment with EasyPost.';
 
-    private const PURCHASE_UNCONFIRMED = 'EasyPost did not confirm the purchase.';
+    private const PURCHASE_UNCONFIRMED = 'The purchase outcome is unknown. Verify its status before buying postage again.';
 
     /** @return array{id: string, rates: list<mixed>} */
     public function createShipment(FromAddress $fromAddress, ToAddress $toAddress, Parcel $parcel): array
@@ -76,15 +76,38 @@ final class EasyPostClient
         try {
             $response = $this->request($key)->post($url.'/buy', ['rate' => ['id' => $rateId]]);
         } catch (ConnectionException) {
-            throw new ShipmentConfirmationException(self::PURCHASE_UNCONFIRMED);
+            throw new ShipmentConfirmationException(
+                self::PURCHASE_UNCONFIRMED,
+                ShipmentConfirmationException::PURCHASE_UNKNOWN,
+            );
         }
 
         $shipment = $response->json();
+        if ($response->clientError() && ! in_array($response->status(), [408, 429], true)) {
+            $code = $shipment['code'] ?? null;
+            if (in_array($code, ['SHIPMENT.MISSING_RATE', 'SHIPMENT.RATE.CARRIER_ACCOUNT_INVALID'], true)) {
+                throw new ShipmentConfirmationException(
+                    'EasyPost rejected the saved rate. A new shipment quotation is required.',
+                    ShipmentConfirmationException::RATE_REJECTED,
+                );
+            }
+
+            if ($code === 'SHIPMENT.MISSING_INFORMATION') {
+                throw new ShipmentConfirmationException(
+                    'EasyPost rejected the purchase because shipment information was missing. Review the shipment details.',
+                    ShipmentConfirmationException::PURCHASE_REJECTED,
+                );
+            }
+        }
+
         if (! $response->successful()
             || ($shipment['id'] ?? null) !== $shipmentId
             || ($shipment['mode'] ?? null) !== 'test'
             || ($shipment['selected_rate']['id'] ?? null) !== $rateId) {
-            throw new ShipmentConfirmationException(self::PURCHASE_UNCONFIRMED);
+            throw new ShipmentConfirmationException(
+                self::PURCHASE_UNCONFIRMED,
+                ShipmentConfirmationException::PURCHASE_UNKNOWN,
+            );
         }
 
         // A confirmed purchase can lack the metadata needed to save its label.

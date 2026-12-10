@@ -29,6 +29,13 @@ class ShipmentController extends Controller
                 (int) $validated['quote_revision'],
             );
         } catch (ShipmentConfirmationException $exception) {
+            if ($exception->reason !== null && $request->expectsJson()) {
+                return response()->json([
+                    'code' => $exception->reason,
+                    'message' => $exception->getMessage(),
+                ], 409);
+            }
+
             abort(409, $exception->getMessage());
         }
 

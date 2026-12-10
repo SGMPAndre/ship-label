@@ -7,7 +7,7 @@ Target: MySQL 26.10 via Docker Compose (`mysql:26.10.0.1`), Laravel/Eloquent. Th
 
 The application uses Laravel, React/Inertia, and Fortify sessions with login, logout, and registration only. The backend calls the EasyPost REST API synchronously through Laravel's HTTP Client using test credentials. Labels are stored on Laravel's private local disk. MySQL stores metadata and relative file paths.
 
-The workflow has two steps. The backend creates an EasyPost shipment and persists it locally with the cheapest usable USPS rate in USD. The user reviews the saved quote and explicitly confirms purchase. The backend claims the confirmation before calling `/buy` and storing the label. Every successful quote refresh requires a new confirmation.
+The workflow has two steps. The backend creates an EasyPost shipment and persists it locally with the cheapest usable USPS rate in USD. The user reviews the saved quote and explicitly confirms purchase. The backend claims the confirmation before calling `/buy` and storing the label.
 
 Shipment records support the active confirmation flow, concurrency control, and traceability. Persistent user history is a list of successfully generated shipping labels. Abandoned shipment records remain internal and expire lazily.
 
@@ -43,7 +43,7 @@ Retain the starter kit's existing users migration, authentication fields, primar
 | service | VARCHAR(100) | No | Selected USPS service |
 | rate_amount | DECIMAL(10,2) | No | Quoted amount, nonnegative |
 | currency | CHAR(3) | No | USD for this prototype |
-| quote_revision | INT UNSIGNED | No | Defaults to 1, increments with every successful quote refresh |
+| quote_revision | INT UNSIGNED | No | Defaults to 1 and remains part of confirmation validation |
 | status | VARCHAR(30) | No | Application lifecycle; defaults to pending |
 | expires_at | TIMESTAMP | No | Confirmation deadline |
 | purchased_at | TIMESTAMP | Yes | When purchase is confirmed |
@@ -100,12 +100,12 @@ Use a PHP backed enum with an Eloquent cast and a VARCHAR column. Proposed persi
 | Status | Meaning |
 |---|---|
 | pending | Quoted; awaiting confirmation |
-| purchasing | Confirmation claimed by one request. That request handles purchase and any eligible rerate before releasing the claim. |
+| purchasing | Confirmation claimed by one request while it handles verification and purchase |
 | purchased | EasyPost purchase confirmed; label persistence may still be incomplete |
-| failed | Definitively unsuccessful purchase with no replacement quote available for confirmation |
+| failed | Definitive purchase rejection. A rejected rate requires a new shipment quotation. |
 | unknown | Purchase outcome uncertain (e.g. timeout) |
 
-`expired` is derived only for pending shipments with `expires_at <= now`. The 15-minute window is a local confirmation deadline, independent of the provider's rate validity. Reject expired confirmations and require a new shipment quote and review. Ordinary expiration needs no buy, rerate, scheduler, or provider cancellation. Purchased and uncertain shipments retain their state when the deadline passes.
+`expired` is derived only for pending shipments with `expires_at <= now`. The 15-minute window is a local confirmation deadline, independent of the provider's rate validity. Reject expired confirmations before contacting EasyPost and require a new shipment quote and review. Purchased and uncertain shipments retain their state when the deadline passes.
 
 ```mermaid
 stateDiagram-v2
@@ -113,20 +113,17 @@ stateDiagram-v2
     pending --> expired: deadline passes (derived)
     pending --> purchasing: atomic confirmation claim
     purchasing --> purchased: confirmed success
-    purchasing --> pending: definitive rate rejection and usable replacement
-    purchasing --> failed: definitive rejection without replacement
+    purchasing --> pending: pre-buy verification failed
+    purchasing --> failed: definitive rejection
     purchasing --> unknown: uncertain outcome
-    unknown --> purchased: reconciliation confirms purchase
-    unknown --> failed: reconciliation confirms definitive failure
 ```
 
 ## Purchase consistency and failure boundaries
 
 1. Authenticate and authorize ownership. In the same atomic transition from `pending` to `purchasing`, check the owner, `expires_at > now`, `purchased_at IS NULL`, valid persisted shipment and rate identifiers, a usable saved USPS rate in USD, and equality with both the submitted rate ID and submitted `quote_revision`. Use a conditional update or short row-lock transaction. Only the successful claimant may call EasyPost. Commit before network I/O.
 2. Buy in test mode using the persisted shipment and rate IDs. On confirmed purchase, persist `purchased` and `purchased_at`. Download the label on the backend and create its metadata only after successful private storage. A purchase with unavailable label data remains purchased. If metadata cannot be saved, report the unavailable label and attempt cleanup of any orphaned file.
-3. For a documented definitive buy rejection due to an invalid or unavailable rate, the claimant calls EasyPost's `POST /shipments/:id/rerate` on the existing shipment. Keep the shipment in `purchasing` during that call. If a usable USPS rate in USD is returned, atomically save the cheapest quote, increment `quote_revision` regardless of rate ID changes, set `expires_at` to 15 minutes from the refresh, and return to `pending`. Apply the update only to the still-claimed shipment and revision. Show the refreshed quote for explicit reconfirmation. The refresh never buys a label.
-4. A definitive non-rate rejection or a completed rerate with no usable replacement marks the shipment `failed`. If rerate itself fails after a definitive buy rejection, leave the shipment failed with a refresh error. The buy outcome is already known in this branch.
-5. On an ambiguous buy response or timeout, mark the shipment `unknown`. A stale `purchasing` state after an interruption also requires verification. Retrieve the existing external shipment to verify its outcome before considering another purchase or rerate. An unsuccessful HTTP status alone cannot establish a definitive rejection. Automated reconciliation is deferred. See [DESIGN.md](DESIGN.md#verification-references) for the documented EasyPost error-code checks.
+3. Apply a definitive buy rejection to the claimed shipment as `failed`. A rejected rate requires a new shipment quotation. Preserve the original quote, revision, and deadline.
+4. On an ambiguous buy response or timeout, mark the shipment `unknown` and block another confirmation. A claim interrupted in `purchasing` also remains blocked. Automatic reconciliation is deferred. See [DESIGN.md](DESIGN.md#verification-references) for the EasyPost error codes.
 
 The unique label FK prevents duplicate local label rows, not duplicate external purchases. SQL transactions cannot roll back EasyPost calls or filesystem writes. The design does not claim exactly-once execution across systems.
 
@@ -144,10 +141,10 @@ The unique label FK prevents duplicate local label rows, not duplicate external 
 - A shipment cannot have two local labels or duplicate external shipment IDs.
 - A user cannot review or confirm another user's quote or view or download another user's label. Denied confirmations make zero EasyPost calls.
 - Address and quote snapshots survive between requests. Confirmation checks the submitted rate ID and revision against the persisted quote.
-- Expired pending shipments cannot be purchased or rerated because of expiration.
+- Expired pending shipments cannot be confirmed and make no EasyPost calls.
 - Concurrent confirmations do not initiate two purchase calls for the same shipment.
-- A definitive rate rejection can produce a replacement quote on the same shipment. The revision advances even when the rate ID is unchanged. The old revision cannot be confirmed, and the replacement is never bought automatically.
-- No usable replacement leaves the shipment failed. An ambiguous purchase does not trigger another buy or a rerate before verification. A failed label download does not trigger a second purchase.
+- A definitive rate rejection leaves the shipment failed and requires a new shipment quotation. An ambiguous purchase leaves it unknown. Neither state can be confirmed again.
+- A failed label download or write leaves the shipment purchased and blocks a second purchase.
 - Label history contains only the authenticated owner's successfully generated labels. Private label files remain accessible through authorized backend routes after creation.
 
 ## Verification before implementation

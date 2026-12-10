@@ -372,6 +372,81 @@ class ShipmentConfirmationTest extends TestCase
         $this->assertShipmentUnchanged($shipment);
     }
 
+    /** Record a definitive rejection and block a replay of the same quote. */
+    #[TestWith([422, 'SHIPMENT.MISSING_RATE', 'rate_rejected'])]
+    #[TestWith([400, 'SHIPMENT.RATE.CARRIER_ACCOUNT_INVALID', 'rate_rejected'])]
+    #[TestWith([422, 'SHIPMENT.MISSING_INFORMATION', 'purchase_rejected'])]
+    public function test_definitive_buy_rejection_marks_the_shipment_failed(
+        int $status,
+        string $providerCode,
+        string $expectedCode,
+    ): void {
+        $owner = User::factory()->create();
+        $shipment = $this->pendingShipment($owner);
+        $this->fakePurchase($shipment, buyResponse: fn () => Http::response([
+            'code' => $providerCode,
+            'message' => 'Internal provider detail',
+        ], $status));
+        $url = "/shipments/{$shipment->id}/confirm";
+        $quote = ['rate_id' => $shipment->easypost_rate_id, 'quote_revision' => $shipment->quote_revision];
+
+        $response = $this->actingAs($owner)->postJson($url, $quote);
+
+        $response->assertConflict()->assertJsonPath('code', $expectedCode)->assertDontSee('Internal provider detail');
+        if ($expectedCode === 'rate_rejected') {
+            $this->assertStringContainsString('new shipment quotation', $response->json('message'));
+        }
+        $failed = $shipment->fresh();
+        $this->assertSame(ShipmentStatus::Failed, $failed->status);
+        $this->assertNull($failed->purchased_at);
+        $this->assertSame($shipment->quote_revision, $failed->quote_revision);
+        $this->assertSame($shipment->getRawOriginal('expires_at'), $failed->getRawOriginal('expires_at'));
+        $this->assertDatabaseCount('shipping_labels', 0);
+
+        $this->postJson($url, $quote)->assertConflict();
+
+        Http::assertSentCount(2);
+        $this->assertShipmentUnchanged($failed);
+    }
+
+    /** Treat a timeout or inconclusive provider response as unknown and never buy again. */
+    #[TestWith([null, null])]
+    #[TestWith([408, 'SHIPMENT.MISSING_RATE'])]
+    #[TestWith([503, 'SHIPMENT.MISSING_RATE'])]
+    #[TestWith([422, 'SHIPMENT.POSTAGE.TIMED_OUT'])]
+    #[TestWith([409, 'SHIPMENT.PURCHASE.IN_PROGRESS'])]
+    #[TestWith([409, 'SHIPMENT.POSTAGE.EXISTS'])]
+    #[TestWith([422, 'UNRECOGNIZED_ERROR'])]
+    #[TestWith([200, null])]
+    public function test_ambiguous_buy_marks_the_shipment_unknown_without_retrying(?int $status, ?string $providerCode): void
+    {
+        $owner = User::factory()->create();
+        $shipment = $this->pendingShipment($owner);
+        $attempts = 0;
+        $this->fakePurchase($shipment, buyResponse: function (Request $request) use ($status, $providerCode, &$attempts) {
+            $attempts++;
+
+            return $status === null
+                ? Http::failedConnection('Internal provider detail')($request)
+                : Http::response(['code' => $providerCode, 'message' => 'Internal provider detail'], $status);
+        });
+        $url = "/shipments/{$shipment->id}/confirm";
+        $quote = ['rate_id' => $shipment->easypost_rate_id, 'quote_revision' => $shipment->quote_revision];
+
+        $this->actingAs($owner)->postJson($url, $quote)
+            ->assertConflict()->assertJsonPath('code', 'purchase_unknown')->assertDontSee('Internal provider detail');
+        $unknown = $shipment->fresh();
+        $this->assertSame(ShipmentStatus::Unknown, $unknown->status);
+        $this->assertNull($unknown->purchased_at);
+        $this->assertDatabaseCount('shipping_labels', 0);
+
+        $this->postJson($url, $quote)->assertConflict();
+
+        $this->assertSame(1, $attempts);
+        $this->assertCount(1, Http::recorded(fn (Request $request) => $request->method() === 'GET'));
+        $this->assertShipmentUnchanged($unknown);
+    }
+
     /** Exercise the production route and verify guest and non-owner denials make zero HTTP requests. */
     #[TestWith([false])]
     #[TestWith([true])]
@@ -455,9 +530,10 @@ class ShipmentConfirmationTest extends TestCase
         ?Closure $beforeVerificationResponse = null,
         ?Closure $beforeBuyResponse = null,
         ?string $labelPng = null,
+        ?Closure $buyResponse = null,
     ): void {
         $shipmentUrl = self::SHIPMENTS_URL.'/'.$shipment->easypost_shipment_id;
-        Http::fake(function (Request $request) use ($shipment, $shipmentUrl, $beforeVerificationResponse, $beforeBuyResponse, $labelPng) {
+        Http::fake(function (Request $request) use ($shipment, $shipmentUrl, $beforeVerificationResponse, $beforeBuyResponse, $labelPng, $buyResponse) {
             if ($request->method() === 'GET' && $request->url() === $shipmentUrl) {
                 $beforeVerificationResponse?->__invoke();
 
@@ -466,6 +542,9 @@ class ShipmentConfirmationTest extends TestCase
 
             if ($request->method() === 'POST' && $request->url() === $shipmentUrl.'/buy') {
                 $beforeBuyResponse?->__invoke();
+                if ($buyResponse !== null) {
+                    return $buyResponse($request);
+                }
 
                 return Http::response([
                     'id' => $shipment->easypost_shipment_id,

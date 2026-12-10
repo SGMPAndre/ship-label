@@ -7,8 +7,8 @@ Use this as a review checklist, not an autonomous agent queue. Each package requ
 | P0 | 25 min | Inspect repository and runtime. Review the EasyPost create, buy, retrieve, and rerate REST contracts and verify which documented buy errors establish a definitive rate rejection. Check test-mode configuration. No implementation by default. |
 | P1 | 25 min | Set up Laravel with React/Inertia, Fortify login, logout, and registration only, and MySQL through Compose using `mysql:26.10.0.1`. Preserve the Starter Kit auth tests and verify the protected routes delivered by this package and database connectivity. |
 | P2 | 35 min | Implement the approved schema, restrictive foreign keys, owner-scoped access, and shipment input validation. Review persistence of the quote revision and confirmation deadline. Test invalid input and cross-user access. |
-| P3 | 50 min | Review two synchronous backend operations. First, create the EasyPost shipment through Laravel's HTTP Client and persist the cheapest usable USPS quote in USD without buying. Second, atomically claim a matching confirmation, handle purchase or an eligible rerate, and store confirmed labels privately. Use fakes for purchase and failure cases. Make real test-mode calls only when authorized. |
-| P4 | 45 min | Build the shipment form, active quote review with shipment details, service, price, and deadline, and explicit confirmation with the reviewed rate ID and revision. Show refreshed quotes for reconfirmation and distinguish expired, failed, and uncertain states. Add label history, viewing, downloading, and printing. |
+| P3 | 50 min | Create and save the cheapest usable USPS quote in USD. Atomically claim confirmation, buy in EasyPost test mode, and store confirmed labels privately. P3.4 and P3.5 are combined as Basic Failure Handling. Use fakes for purchase and failure cases. |
+| P4 | 45 min | Build the shipment form, active quote review, and explicit confirmation with the reviewed rate ID and revision. Show the quote deadline and distinguish expired, failed, and unknown outcomes. Add the frontend for label history, viewing, downloading, and printing. |
 | P5 | 35 min | Run focused automated tests and the end-to-end smoke check. Verify migrations and the purchase claim against MySQL as well as running the default test suite. Fix scope-critical issues. |
 | P6 | 25 min | Complete README, check fresh setup, remove secrets, review diff, document known limitations and next steps. |
 
@@ -34,8 +34,8 @@ Introduce each scenario through TDD in the package that delivers the behavior. P
 - [ ] Invalid address fields, non-US addresses, and invalid package attributes are rejected before calling the provider.
 - [ ] An authenticated user creates a shipment and reviews its shipping details and cheapest usable USPS rate in USD within the active flow. Creation and review make no buy call. Without a usable rate, there is no confirmable shipment.
 - [ ] Confirmation uses the persisted rate. With a wrong rate ID, a stale revision even when the rate ID matches, or a quote at or past its deadline, confirmation makes zero EasyPost calls. Concurrent confirmations of the same quote initiate at most one buy.
-- [ ] A verified definitive rate rejection rerates the same shipment. A usable replacement increments the revision even if the rate ID is unchanged, resets the 15-minute deadline, and requires explicit reconfirmation. No usable replacement leaves the shipment failed.
-- [ ] Timeouts and other ambiguous buy outcomes produce no second buy or rerate before verification. Purchase success followed by a file or metadata error reports an unavailable label without a second buy.
+- [ ] A definitive buy rejection marks the shipment failed. A rejected rate directs the user to request a new shipment quotation.
+- [ ] Timeouts and other ambiguous buy outcomes mark the shipment unknown and produce no retry. A label error after purchase leaves the shipment purchased and reports an unavailable label. Repeated confirmations in these states make zero EasyPost calls.
 - [ ] Successful generation stores the file with the correct ownership and metadata.
 
 ### Label access and history (P3–P4, as routes are introduced)
@@ -49,6 +49,8 @@ Introduce each scenario through TDD in the package that delivers the behavior. P
 - [ ] Manual smoke follows login → quote → review → confirm in test mode → view and download → history → print. A second account cannot access the first account's quote or label.
 
 Use `Http::fake()` at the EasyPost boundary and `Storage::fake()` for private label files. Add a small pure rate-selection unit test in P3 if appropriate. Automated tests use fake credentials. Test the deadline through lazy expiration. Shipment listing, resuming an abandoned flow, and browser abandonment detection are outside the test scope.
+
+Automatic rerating, quote refresh and revision increments, purchase reconciliation, and label recovery are deferred.
 
 ## README checklist (1–2 pages)
 Include the project overview, exact prerequisites, Compose MySQL startup and migrations, any optional seed accounts, and test API key setup with placeholders. Include run and test commands, assumptions A01–A07 as implemented, and the limits of quote expiry and purchase recovery. Verify the instructions before claiming reproducibility.

@@ -31,8 +31,12 @@ final class ConfirmShipment
             $this->finishClaim($shipment, ShipmentStatus::Pending);
             throw $exception;
         } catch (ShipmentConfirmationException $exception) {
-            // An unconfirmed buy must leave the quote unavailable for another purchase.
-            $this->finishClaim($shipment, ShipmentStatus::Unknown);
+            $status = match ($exception->reason) {
+                ShipmentConfirmationException::RATE_REJECTED,
+                ShipmentConfirmationException::PURCHASE_REJECTED => ShipmentStatus::Failed,
+                default => ShipmentStatus::Unknown,
+            };
+            $this->finishClaim($shipment, $status);
             throw $exception;
         }
 
