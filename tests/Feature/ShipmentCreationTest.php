@@ -3,11 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\ShipmentStatus;
+use App\Exceptions\ShipmentCreationException;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Shipping\CreateShipmentQuote;
 use App\Shipping\EasyPostClient;
-use App\Shipping\ShipmentCreationException;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;

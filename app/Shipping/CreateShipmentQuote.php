@@ -2,6 +2,7 @@
 
 namespace App\Shipping;
 
+use App\Exceptions\ShipmentCreationException;
 use App\Models\Shipment;
 use App\Models\User;
 
@@ -37,6 +38,7 @@ final class CreateShipmentQuote
         ]);
     }
 
+    //Select always the cheapest rate
     private function cheapestUsableRate(array $rates, string $shipmentId): array
     {
         $cheapestRate = null;

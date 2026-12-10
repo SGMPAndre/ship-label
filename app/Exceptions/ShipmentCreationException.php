@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Shipping;
+namespace App\Exceptions;
 
 use RuntimeException;
 

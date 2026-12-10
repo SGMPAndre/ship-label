@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\ShipmentController;
+use App\Http\Middleware\EnsureShipmentOwner;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
@@ -19,4 +21,7 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', fn () => Inertia::render('Dashboard'))->name('dashboard');
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::post('/shipments/{shipment}/confirm', [ShipmentController::class, 'confirm'])
+        ->middleware(EnsureShipmentOwner::class)
+        ->name('shipments.confirm');
 });
